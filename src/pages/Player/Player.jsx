@@ -93,6 +93,8 @@ import { createLiveRecovery } from './liveRecovery.js'
 import { createStreamReconnect } from './streamReconnect.js'
 import { createChannelSwitch, liveTvApiFor } from './channelSwitch.js'
 import { createTuneQueue } from './tuneQueue.js'
+import ChannelBanner from '../../ui/components/player/ChannelBanner.jsx'
+import { bannerModel } from '../../ui/components/player/channelBanner.js'
 import { createLiveRecording } from './liveRecording.js'
 import { growingLength } from '../../utils/growingRecording.js'
 import * as bitmapSubs from './bitmapSubs.js'
@@ -236,6 +238,8 @@ export default function Player(props) {
     osdHead: null,
     stats: false,
     liveProgram: null,
+    // The channel banner while channel up and down switch.
+    zap: null,
     chapterList: [],
     audioCount: 0,
     subCount: 0,
@@ -2691,6 +2695,7 @@ export default function Player(props) {
         },
         onRestore: (channel) => {
           if (s.panel === 'channels' && refs.carousel) refs.carousel.sync(channel.Id)
+          else if (s.zap) showZap(channel)
         },
       })
     }
@@ -2702,7 +2707,37 @@ export default function Player(props) {
   // Channel up and down zap through the lineup, and a channel that fails to start hands back to
   // the one that was playing.
   function stepChannel(step) {
-    liveSwitch().step(step)
+    if (liveSwitch().step(step)) showZap(liveSwitch().current)
+  }
+  // The banner says at once which channel is coming up and what's on it, from the guide data already warm or else
+  // asked for once the presses pause, and goes a few seconds after the channel plays.
+  function showZap(channel) {
+    const sw = liveSwitch()
+    cancel(my.zapHide)
+    cancel(my.zapLoad)
+    my.zapHide = null
+    const show = (programs) => {
+      s.zap = bannerModel(channel, programs, Date.now(), channel._serverUrl || getServerUrl(), settings.get('clockDisplay'))
+    }
+    const warm = sw.prewarm ? sw.prewarm.store.unfilteredProgramsForChannel(channel.Id) : []
+    show(warm)
+    if (programAiringAt(warm, Date.now()) || !sw.api) return
+    my.zapLoad = later(async () => {
+      try {
+        const now = Date.now()
+        const res = await sw.api.getLiveTvPrograms([channel.Id], new Date(now), new Date(now + 10800000))
+        const programs = ((res && res.Items) || []).filter((pr) => pr.StartDate && pr.EndDate)
+        if (!gone && s.zap && s.zap.id === channel.Id) show(programs)
+      } catch (e) {
+        // The banner keeps the channel's name.
+      }
+    }, 200)
+  }
+  function hideZap() {
+    cancel(my.zapHide)
+    cancel(my.zapLoad)
+    my.zapHide = null
+    s.zap = null
   }
   // Opens a channel in place of the one playing. Switches reach it through liveSwitch.
   const queueTune = createTuneQueue((channel) => retune(channel))
@@ -2728,6 +2763,7 @@ export default function Player(props) {
   }
   function channelPlaying() {
     if (my.live) my.live.playing(s.itemId)
+    if (s.zap && s.zap.id === s.itemId && !my.zapHide) my.zapHide = later(hideZap, 4000)
   }
   // A live channel that can't play. A switch goes back to the channel before, the carousel
   // holds the failed card back until it closes, and otherwise the card shows.
@@ -2737,6 +2773,7 @@ export default function Player(props) {
     // The card stands alone, so the loading layer goes with the error.
     s.loading = false
     if (my.live && my.live.failed(s.itemId)) return
+    hideZap()
     if (my.item && my.item.Id === s.itemId) loadLineup()
     if (s.panel === 'channels') my.lostPending = true
     else openDialog('lost')
@@ -3810,6 +3847,11 @@ export default function Player(props) {
             return <BufferingSpinner label={ld().label} />
           }}
         </For>
+      </view>
+      <view>
+        <Show when={s.zap && !osdShown() && s.panel === 'none' && !s.dialog && !s.error}>
+          <ChannelBanner b={s.zap} />
+        </Show>
       </view>
       <view>
         <Show when={errorScreen()}>
