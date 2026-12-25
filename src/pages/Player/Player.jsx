@@ -92,6 +92,7 @@ import { findNextAirDate } from './nextAirDate.js'
 import { createLiveRecovery } from './liveRecovery.js'
 import { createStreamReconnect } from './streamReconnect.js'
 import { createChannelSwitch, liveTvApiFor } from './channelSwitch.js'
+import { createTuneQueue } from './tuneQueue.js'
 import { createLiveRecording } from './liveRecording.js'
 import { growingLength } from '../../utils/growingRecording.js'
 import * as bitmapSubs from './bitmapSubs.js'
@@ -2704,7 +2705,13 @@ export default function Player(props) {
     liveSwitch().step(step)
   }
   // Opens a channel in place of the one playing. Switches reach it through liveSwitch.
-  async function tune(channel) {
+  const queueTune = createTuneQueue((channel) => retune(channel))
+  function tune(channel) {
+    my.recovery.abandon('the viewer changed channel')
+    return queueTune(channel)
+  }
+  async function retune(channel) {
+    if (gone || my.closing) return
     my.recovery.abandon('the viewer changed channel')
     my.lostPending = false
     if (s.dialog === 'lost') {

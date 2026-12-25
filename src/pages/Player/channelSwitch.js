@@ -66,11 +66,17 @@ export const createChannelSwitch = ({
     get prewarm() {
       return prewarm
     },
+    // The channel playing, or the one being switched to.
+    get current() {
+      return item
+    },
     switching: () => !!pending,
 
     // Every live item the player opens. The lineup is loaded once and kept while it holds the
     // channel, and the guide data behind it warms once surfing settles.
     async tuned(next, sortBy) {
+      // A channel already passed over can still finish opening.
+      if (pending && pending.target.Id !== next.Id) return
       item = next
       api = apiFor(next._serverUrl)
       if (!lineup.some((c) => c.Id === next.Id)) {
@@ -92,11 +98,15 @@ export const createChannelSwitch = ({
       prewarm.tuned(lineup)
     },
 
-    // Channel up and down zap through the lineup, one switch at a time.
+    // Channel up and down zap through the lineup. A press while a channel still loads moves on from it, and a
+    // failure goes back to the last channel that played.
     step(by) {
       const index = item ? lineup.findIndex((c) => c.Id === item.Id) : -1
-      if (pending || index < 0 || lineup.length < 2) return false
-      begin(lineup[(index + by + lineup.length) % lineup.length], item)
+      if (index < 0 || lineup.length < 2) return false
+      const target = lineup[(index + by + lineup.length) % lineup.length]
+      const back = pending ? pending.previous || pending.target : item
+      if (pending) clearTimer(pending.timer)
+      begin(target, back.Id === target.Id ? null : back)
       return true
     },
 
