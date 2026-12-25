@@ -278,6 +278,7 @@ const firstTimes = () => {
   if (list && list.length > 1) {
     const at = enableAudioTrack(p.streamIndex, p.audioStreams)
     if (at >= 0) serverLogger.playback('Audio: initial track set', { jellyfinIndex: p.streamIndex, matchIndex: at, nativeTracks: list.length })
+    else if (p.optional) serverLogger.playback("Audio: TV track list doesn't match, keeping the TV's own track", { jellyfinIndex: p.streamIndex, nativeTracks: list.length })
     else if (!p.afterReload) emit('audioMismatch', p.streamIndex)
     pendingAudio = null
   } else if (p.mustApply && (!list || list.length <= 1)) {
@@ -805,9 +806,10 @@ const settle = () => {
 }
 
 // opts: url, mimeType, playMethod, mediaSource, startSeconds, isLive, runTimeSeconds, startDelayMs,
-// forceHlsJs (the H.264 fallback), audio ({ streamIndex, audioStreams, afterReload, mustApply }: a pick to put
-// on in the player), nativeSub ({ stream, streams }: Tizen's embedded track), hold (load and wait on
-// the first frame for play(), with 'held' once it's there).
+// forceHlsJs (the H.264 fallback), audio ({ streamIndex, audioStreams, afterReload, mustApply, optional }: a pick to
+// put on in the player, where an optional one the TV doesn't list leaves its own track playing), nativeSub
+// ({ stream, streams }: Tizen's embedded track), hold (load and wait on the first frame for play(), with 'held'
+// once it's there).
 export const open = async (opts) => {
   const mine = ++gen
   clearTimers()

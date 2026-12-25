@@ -79,6 +79,7 @@ import { audioTrackDetail, numberedTrackName, sortSubtitleStreams, subtitleTrack
 import { getItemSecondarySubtitlePref, saveSecondarySubtitlePref, saveSubtitlePref, saveAudioPref } from '../../services/subtitlePrefs.js'
 import { kidsSubtitle, resolveInitialSubtitle, rewindSeek, rewindSubtitle } from './initialSubtitle.js'
 import { asServerAudioStream, directPlayAudio, resolveSeriesAudio } from './initialAudio.js'
+import { startAudioPick } from './startAudio.js'
 import { osdButtons } from './osdButtons.js'
 import { trackShortcutAction } from './trackShortcut.js'
 import { remoteShortcut } from '../../utils/keys.js'
@@ -613,8 +614,9 @@ export default function Player(props) {
       // The remembered audio, then the language preferences, then the server's and the file's default.
       const audioStreams = info.audioStreams || []
       const fileDefault = audioStreams.find((a) => a.isDefault)
+      const rememberedAudio = await resolveSeriesAudio(item, audioStreams)
       let autoAudio =
-        (await resolveSeriesAudio(item, audioStreams)) ||
+        rememberedAudio ||
         selectPreferredAudioStream(audioStreams, { ...st, originalLanguage: item?.OriginalLanguage }) ||
         audioStreams.find((a) => a.index === info.defaultAudioStreamIndex) ||
         fileDefault
@@ -701,13 +703,16 @@ export default function Player(props) {
       if (keepStartTrack && startsOn && siloOriginal(info)) playback.updateCurrentSession({ audioStreamIndex: startsOn.index })
       // Direct play always sets the picked track, since the TV can start on another one whatever the file flags.
       // A negotiated track is in the stream, unless Silo answered with the original file.
-      my.startAudio = keepStartTrack
+      const startIndex = keepStartTrack
         ? null
         : picks.audioStreamIndex != null
           ? picks.audioStreamIndex
           : autoAudio && (negotiated ? siloOriginal(info) : info.playMethod === PM.DirectPlay || autoAudio.index !== (fileDefault && fileDefault.index))
             ? autoAudio.index
             : null
+      const startPick = startAudioPick(startIndex, { isLive: s.isLive, chosen: picks.audioStreamIndex != null || !!rememberedAudio })
+      my.startAudio = startPick.index
+      my.startOptional = startPick.optional
       // Silo planned the original file for a track other than the one it starts on, trusting the player to put it on,
       // so a TV that can't has the server send it. A track Silo wasn't asked for (a preference the player chose itself)
       // couldn't come from the server either, so it keeps the TV's own handling.
@@ -852,7 +857,7 @@ export default function Player(props) {
     const streams = info.subtitleStreams || []
     const sub = my.nativeSub && choice ? streams.find((x) => x.index === choice.index) || choice : null
     return {
-      audio: my.startAudio != null && direct ? { streamIndex: my.startAudio, audioStreams: info.audioStreams || [], mustApply: my.startMustApply } : null,
+      audio: my.startAudio != null && direct ? { streamIndex: my.startAudio, audioStreams: info.audioStreams || [], mustApply: my.startMustApply, optional: my.startOptional } : null,
       nativeSub: sub ? { stream: sub, streams } : null,
     }
   }

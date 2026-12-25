@@ -589,6 +589,24 @@ const makeVideo = (audioTracks) => {
   assert.deepEqual(named('audioMismatch'), [['audioMismatch', 2]])
   await engine.stop()
 }
+{
+  // A channel's automatic pick (optional) goes on when the TV lists it, even when the list fills late. A list that
+  // doesn't match leaves the TV's own track playing, with nothing asked of the server.
+  const live = [{ index: 1, language: 'eng', codec: 'aac' }, { index: 2, language: 'jpn', codec: 'aac' }]
+  for (const [streams, enabled] of [[live, [false, true]], [live.slice(1), [true, false]]]) {
+    const v = makeVideo([])
+    globalThis.__video = v
+    events.length = 0
+    await engine.open({ url: 'http://s/live.ts', playMethod: 'DirectPlay', isLive: true, audio: { streamIndex: 2, audioStreams: streams, optional: true } })
+    v.fire('timeupdate')
+    v.audioTracks.push({ language: 'eng', enabled: true }, { language: 'jpn', enabled: false })
+    v.fire('timeupdate')
+    v.fire('timeupdate')
+    assert.deepEqual(v.audioTracks.map((t) => t.enabled), enabled)
+    assert.deepEqual(named('audioMismatch'), [])
+    await engine.stop()
+  }
+}
 // Silo sent the original file for a pick it trusted the player with (mustApply): a TV that lists no tracks, or one that
 // isn't the pick, has the server send it. Any other pick keeps what the TV plays, as before.
 const twoAac = [{ index: 1, language: 'jpn', codec: 'aac', isDefault: true }, { index: 2, language: 'eng', codec: 'aac' }]
